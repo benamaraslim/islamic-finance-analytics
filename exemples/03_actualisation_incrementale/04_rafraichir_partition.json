@@ -1,0 +1,13 @@
+{
+  "refresh": {
+    "type": "full",
+    "applyRefreshPolicy": false,
+    "objects": [
+      {
+        "database": "IFA_Transactions",
+        "table": "FACT_Transactions",
+        "partition": "2025Q3"
+      }
+    ]
+  }
+}

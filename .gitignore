@@ -1,0 +1,11 @@
+# Visual Studio / SSIS
+.vs/
+bin/
+obj/
+*.user
+*.suo
+
+# Power BI (fichiers locaux et cache)
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
+*.pbix

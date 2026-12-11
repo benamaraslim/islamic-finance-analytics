@@ -1,0 +1,75 @@
+// ============================================================
+// Islamic Finance Analytics (IFA) - Mesures v2
+// Source : la vue VW_Indicateurs_Mensuels (une declaration par institution et par mois),
+// importee dans Power BI sous le nom Indicateurs_Mensuels.
+// Principe : les ratios sont recalcules a partir des montants (ratio des sommes),
+// au lieu de faire la moyenne des ratios fournis par la source.
+// ============================================================
+
+// --- Montants de base ---
+
+Benefice Net USD M =
+SUM ( Indicateurs_Mensuels[Benefice_Net_USD_M] )
+
+// Les actifs sont un stock : on prend le dernier mois de la periode, pas la somme des mois.
+Total Actifs USD M =
+CALCULATE (
+    SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] ),
+    LASTDATE ( DIM_Calendrier[Date] )
+)
+
+Actifs Moyens USD M =
+AVERAGEX (
+    SUMMARIZE ( Indicateurs_Mensuels, Indicateurs_Mensuels[Annee], Indicateurs_Mensuels[Mois] ),
+    CALCULATE ( SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] ) )
+)
+
+Nb Mois =
+COUNTROWS ( SUMMARIZE ( Indicateurs_Mensuels, Indicateurs_Mensuels[Annee], Indicateurs_Mensuels[Mois] ) )
+
+// --- ROA ---
+
+// ROA de la periode, rapporte a 12 mois
+ROA Annualise =
+DIVIDE ( [Benefice Net USD M], [Actifs Moyens USD M] ) * DIVIDE ( 12, [Nb Mois] )
+
+// Ancien calcul, garde pour comparaison : moyenne simple des ROA mensuels fournis
+ROA Moyenne Simple (v1) =
+AVERAGE ( FACT_Indicateurs_Financiers[ROA_Pct] ) / 100
+
+Ecart ROA v2 vs v1 =
+[ROA Annualise] - [ROA Moyenne Simple (v1)] * 12
+
+// --- Ratios fournis par la source ---
+// ROE, CAR et NPF ne peuvent pas etre recalcules : la source ne fournit pas les fonds propres,
+// les fonds propres reglementaires, les actifs ponderes ni les financements non performants.
+// On les pondere donc par les actifs, ce qui est plus juste qu'une moyenne simple.
+
+ROE Pondere Actifs =
+DIVIDE (
+    SUMX ( Indicateurs_Mensuels, Indicateurs_Mensuels[ROE_Pct] * Indicateurs_Mensuels[Total_Actifs_USD_M] ),
+    SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] )
+) / 100
+
+CAR Pondere Actifs =
+DIVIDE (
+    SUMX ( Indicateurs_Mensuels, Indicateurs_Mensuels[Ratio_Adequation_Capital_Pct] * Indicateurs_Mensuels[Total_Actifs_USD_M] ),
+    SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] )
+) / 100
+
+NPF Pondere Actifs =
+DIVIDE (
+    SUMX ( Indicateurs_Mensuels, Indicateurs_Mensuels[Ratio_NPF_Pct] * Indicateurs_Mensuels[Total_Actifs_USD_M] ),
+    SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] )
+) / 100
+
+// --- Qualite des donnees ---
+
+Declarations Brutes =
+COUNTROWS ( FACT_Indicateurs_Financiers )
+
+Declarations Retenues =
+COUNTROWS ( Indicateurs_Mensuels )
+
+Taux Doublons =
+1 - DIVIDE ( [Declarations Retenues], [Declarations Brutes] )

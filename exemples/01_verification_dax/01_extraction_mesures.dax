@@ -1,0 +1,52 @@
+// ============================================================
+// Vérification avant / après une optimisation du modèle
+// Étape 1 : sortir toutes les mesures des rapports, par mois et par pays.
+//
+// À lancer deux fois, avec exactement la même requête :
+//   - sur le modèle d'origine  -> exporter en reference_avant.csv
+//   - sur le modèle optimisé   -> exporter en resultat_apres.csv
+//
+// Où la lancer : DAX Studio (Output > File > CSV),
+// ou la vue « Requête DAX » de Power BI Desktop (puis Copier / Exporter).
+//
+// Règles pour que la comparaison soit fiable :
+//   - toujours les mêmes colonnes de regroupement, dans le même ordre ;
+//   - toutes les mesures affichées dans les rapports, sans exception ;
+//   - ORDER BY pour obtenir un fichier stable d'une exécution à l'autre.
+// ============================================================
+
+EVALUATE
+SUMMARIZECOLUMNS (
+    DIM_Calendrier[Annee],
+    DIM_Calendrier[Mois],
+    DIM_Pays[Pays],
+
+    // Montants et volumes
+    "Benefice_Net_Total",  [Benefice_Net_Total],
+    "Volume_Total_USD_M",  [Volume_Total_USD_M],
+    "Nb_Contrats_Total",   [Nb_Contrats_Total],
+    "Nb_Institutions",     [Nb_Institutions],
+
+    // Ratios
+    "ROA_Moyen",           [ROA_Moyen],
+    "ROE_Moyen",           [ROE_Moyen],
+    "CAR_Moyen",           [CAR_Moyen],
+    "NPF_Moyen",           [NPF_Moyen],
+    "Liquidite_Moyenne",   [Liquidite_Moyenne],
+    "Taux_Profit_Moyen",   [Taux_Profit_Moyen]
+)
+ORDER BY
+    DIM_Calendrier[Annee],
+    DIM_Calendrier[Mois],
+    DIM_Pays[Pays]
+
+// Contrôle complémentaire : les totaux généraux, sans regroupement.
+// Un écart ici, avec zéro écart par mois, signale un problème
+// de totaux (mesure non additive, filtre perdu…).
+EVALUATE
+ROW (
+    "Benefice_Net_Total",  [Benefice_Net_Total],
+    "Volume_Total_USD_M",  [Volume_Total_USD_M],
+    "Nb_Institutions",     [Nb_Institutions],
+    "ROA_Moyen",           [ROA_Moyen]
+)
