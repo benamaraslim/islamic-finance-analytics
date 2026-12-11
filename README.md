@@ -81,7 +81,7 @@ Les autres sont dans `powerbi/mesures_v2.dax`.
 
 ## Pour faire tourner le projet
 
-Copiez le dossier `data` dans `C:\IFA\data\`, puis créez la base avec `sql/01_creation_base.sql`. Ouvrez ensuite `IFA_ETL.slnx` dans Visual Studio (avec l'extension SSIS) et lancez les quatre packages. Exécutez les deux autres scripts SQL, puis ouvrez `powerbi/IFA.pbip` dans Power BI Desktop et actualisez.
+Copiez le dossier `data` dans `C:\IFA\data\`, puis créez une base vide `IFA_DWH` dans SQL Server. Ouvrez ensuite `IFA_ETL.slnx` dans Visual Studio (avec l'extension SSIS), lancez les quatre packages, puis exécutez les scripts du dossier `sql/`. Le fichier Power BI n'est pas publié ici, car il garde une copie des données en cache : les captures du rapport sont dans `docs/screenshots/`, toutes les mesures dans `powerbi/mesures_v2.dax` et le thème dans `powerbi/IFA_Theme.json`.
 
 ## Trois exemples complémentaires
 
