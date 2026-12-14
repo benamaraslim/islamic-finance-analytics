@@ -50,34 +50,41 @@ Le rapport a cinq pages. Les données s'arrêtent à novembre 2026 : l'année 20
 
 En préparant ce dépôt, j'ai relu mon propre travail avec un œil critique et j'ai lancé quelques contrôles sur les données (`sql/03_controles_qualite.sql`). J'ai trouvé quatre problèmes que je n'avais pas vus la première fois, et trois d'entre eux faussaient des chiffres du rapport.
 
-Le plus gros concerne les doublons. Je pensais avoir une déclaration par institution et par mois, mais les 6 917 lignes ne couvrent en réalité que 2 322 couples institution-mois : certaines institutions ont jusqu'à onze déclarations pour le même mois. Résultat, en additionnant le bénéfice, j'obtenais 181 972 M$ pour 2024, alors qu'avec une seule déclaration par mois on tombe à 62 744 M$. J'ai ajouté une vue qui ne garde que la dernière déclaration reçue (`sql/04_vue_indicateurs_dedoublonnes.sql`). Chez un vrai client, je ferais valider cette règle par le métier avant de l'appliquer.
+Le plus gros concerne les doublons. Je pensais avoir une déclaration par institution et par mois, mais les 6 917 lignes ne couvrent en réalité que 2 322 couples institution-mois : certaines institutions ont jusqu'à onze déclarations pour le même mois. Résultat, en additionnant le bénéfice, j'obtenais 181 972 M$ pour 2024, alors qu'avec une seule déclaration par mois on tombe à 62 744 M$. J'ai ajouté une vue SQL qui ne garde que la dernière déclaration reçue (`sql/04_vue_indicateurs_dedoublonnes.sql`), et la même règle dans le modèle Power BI avec la colonne calculée `Retenue`. Le script de la vue contient aussi la requête qui donne ces chiffres. Chez un vrai client, je ferais valider cette règle par le métier avant de l'appliquer.
 
-Le deuxième problème vient de ma façon de calculer les ratios. Dans la première version, j'affichais la moyenne des ROA fournis par la source. Le souci, c'est qu'une petite institution pèse alors autant qu'une grande. Sur 2024, la moyenne simple donnait un ROA mensuel de 0,32 %, alors que le vrai ratio, bénéfice total sur actifs totaux, est de 0,43 %. Dans la nouvelle version, je recalcule le ROA à partir des montants : le rapport affiche le ROA mensuel pondéré, et `powerbi/mesures_v2.dax` en donne aussi la version annualisée. Pour le ROE, le CAR et le NPF, la source ne fournit pas les montants nécessaires, donc je les pondère au moins par la taille des institutions.
+Le deuxième problème vient de ma façon de calculer les ratios. Dans la première version, j'affichais la moyenne des ROA fournis par la source. Le souci, c'est qu'une petite institution pèse alors autant qu'une grande. Sur 2024, la moyenne simple donnait un ROA mensuel de 0,32 %, alors que le vrai ratio, bénéfice total sur actifs totaux, est de 0,43 %. Dans la nouvelle version, je recalcule le ROA à partir des montants : le rapport affiche le ROA mensuel pondéré, c'est-à-dire la somme des bénéfices sur la somme des actifs des mois de la période. Pour le ROE, le CAR et le NPF, la source ne fournit pas les montants nécessaires, donc je les pondère au moins par la taille des institutions.
 
-Le troisième problème se voyait pourtant en première page : la carte « Total Actifs » affichait 284,94 M en millions de dollars, soit près de 285 000 milliards de dollars. La mesure additionnait les actifs de tous les mois et de toutes les déclarations, alors qu'un actif est un stock : on prend sa valeur à la fin de la période, on ne l'additionne pas dans le temps. Avec le dernier mois connu de chaque institution, le total à fin novembre 2026 est d'environ 1,55 million de M$, soit 1 550 milliards de dollars. La mesure v2 `Total Actifs USD M` prend donc le dernier mois de la période.
+Le troisième problème se voyait pourtant en première page : la carte « Total Actifs » de la première version affichait 188,18 M en millions de dollars, soit 188 000 milliards de dollars, sur les données de 2020 à 2024. La mesure additionnait les actifs de tous les mois et de toutes les déclarations, alors qu'un actif est un stock : on prend sa valeur à la fin de la période, on ne l'additionne pas dans le temps. La mesure v2 `Total_Actifs_USD_M` prend le dernier mois déclaré de la période : fin novembre 2026, le total est de 1 529 581 M$, soit environ 1 530 milliards de dollars. Ce mois-là, deux institutions n'ont pas déclaré (une aux Émirats et la seule institution du Pakistan). Elles ne sont pas comptées, et la mesure `Nb_Sans_Declaration_Fin_Periode` permet de l'afficher à côté du total. Une première écriture avec `LASTDATE` ne marchait pas : le calendrier est au jour et les faits sont datés du 1er du mois, donc le dernier jour d'un mois ou d'une année n'a aucune ligne et la mesure renvoyait vide.
 
 Le dernier problème est plus discret : mes fichiers CSV sont en UTF-8, mais SSIS les lisait en Windows-1252. Les accents pouvaient donc s'abîmer, et « Koweït » devenir « KoweÃ¯t ». J'ai corrigé la page de codes dans les packages.
 
 Voici les principales mesures de la nouvelle version :
 
 ```dax
-ROA Annualise =
-DIVIDE ( [Benefice Net USD M], [Actifs Moyens USD M] ) * DIVIDE ( 12, [Nb Mois] )
-
-Total Actifs USD M =
+Date_Fin_Periode =
 CALCULATE (
-    SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] ),
-    LASTDATE ( DIM_Calendrier[Date] )
+    MAX ( FACT_Indicateurs_Financiers[Date_Val] ),
+    FACT_Indicateurs_Financiers[Retenue] = 1,
+    REMOVEFILTERS ( DIM_Institutions )
 )
 
-CAR Pondere Actifs =
+Total_Actifs_USD_M =
+VAR vFin = [Date_Fin_Periode]
+RETURN
+    CALCULATE (
+        SUM ( FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ),
+        FACT_Indicateurs_Financiers[Retenue] = 1,
+        DIM_Calendrier[Date_Val] = vFin
+    )
+
+ROA_Moyen =
 DIVIDE (
-    SUMX ( Indicateurs_Mensuels, Indicateurs_Mensuels[Ratio_Adequation_Capital_Pct] * Indicateurs_Mensuels[Total_Actifs_USD_M] ),
-    SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] )
-) / 100
+    CALCULATE ( SUM ( FACT_Indicateurs_Financiers[Benefice_Net_USD_M] ), FACT_Indicateurs_Financiers[Retenue] = 1 ),
+    CALCULATE ( SUM ( FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ), FACT_Indicateurs_Financiers[Retenue] = 1 )
+) * 100
 ```
 
-Les autres sont dans `powerbi/mesures_v2.dax`.
+Les autres, avec la colonne `Retenue`, sont dans `powerbi/mesures_v2.dax`. Ce sont les mesures du rapport, relues dans Power BI et testées sur la base.
 
 ## Pour faire tourner le projet
 

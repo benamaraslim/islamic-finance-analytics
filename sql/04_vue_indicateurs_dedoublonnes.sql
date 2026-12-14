@@ -21,6 +21,16 @@ FROM (
 WHERE x.Rang_Declaration = 1;
 GO
 
--- Controle : 1 676 lignes attendues sur les donnees simulees (contre 5 000 en brut)
-SELECT COUNT(*) AS Lignes_Dedoublonnees FROM dbo.VW_Indicateurs_Mensuels;
+-- Controle des chiffres du README (donnees simulees de janvier 2020 a novembre 2026) :
+--   6 917 lignes brutes pour 2 322 couples institution-mois, jusqu'a 11 declarations pour un meme mois ;
+--   benefice 2024 : 181 971,69 M$ en brut contre 62 744,35 M$ avec une declaration par mois.
+-- (Les chiffres 5 000 / 1 676 venaient de la premiere version des donnees, de 2020 a 2024.)
+
+SELECT
+    (SELECT COUNT(*) FROM dbo.FACT_Indicateurs_Financiers)  AS Lignes_Brutes,
+    (SELECT COUNT(*) FROM dbo.VW_Indicateurs_Mensuels)      AS Couples_Institution_Mois,
+    (SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM dbo.FACT_Indicateurs_Financiers
+                         GROUP BY ID_Institution, Annee, Mois) AS g) AS Max_Declarations_Meme_Mois,
+    (SELECT SUM(Benefice_Net_USD_M) FROM dbo.FACT_Indicateurs_Financiers WHERE Annee = 2024) AS Benefice_2024_Brut,
+    (SELECT SUM(Benefice_Net_USD_M) FROM dbo.VW_Indicateurs_Mensuels     WHERE Annee = 2024) AS Benefice_2024_Dedoublonne;
 GO

@@ -1,75 +1,115 @@
 // ============================================================
 // Islamic Finance Analytics (IFA) - Mesures v2
-// Source : la vue VW_Indicateurs_Mensuels (une declaration par institution et par mois),
-// importee dans Power BI sous le nom Indicateurs_Mensuels.
-// Principe : les ratios sont recalcules a partir des montants (ratio des sommes),
-// au lieu de faire la moyenne des ratios fournis par la source.
+// Copie des mesures du rapport (table _Mesures), relues dans la vue Requete DAX
+// de Power BI Desktop le 14/12/2026 et testees sur la base IFA_DWH.
+//
+// Modele :
+//   FACT_Indicateurs_Financiers[Date_Val] -> DIM_Calendrier[Date_Val]  (plusieurs a un, actif)
+//   FACT_Indicateurs_Financiers[ID_Institution] -> DIM_Institutions[ID_Institution]
+//   DIM_Calendrier a une ligne par jour ; les faits sont dates du 1er jour du mois.
+//
+// Une declaration par institution et par mois : la colonne calculee Retenue
+// applique la meme regle que la vue SQL VW_Indicateurs_Mensuels
+// (on garde l'ID_Indicateur le plus grand, c'est-a-dire la derniere declaration recue).
 // ============================================================
 
-// --- Montants de base ---
+// --- Colonne calculee (table FACT_Indicateurs_Financiers) ---
+Retenue =
+VAR vInst = FACT_Indicateurs_Financiers[ID_Institution]
+VAR vAnnee = FACT_Indicateurs_Financiers[Annee]
+VAR vMois = FACT_Indicateurs_Financiers[Mois]
+VAR vNum = VALUE ( RIGHT ( FACT_Indicateurs_Financiers[ID_Indicateur], 5 ) )
+VAR vDerniere =
+    MAXX (
+        FILTER (
+            ALL ( FACT_Indicateurs_Financiers ),
+            FACT_Indicateurs_Financiers[ID_Institution] = vInst
+                && FACT_Indicateurs_Financiers[Annee] = vAnnee
+                && FACT_Indicateurs_Financiers[Mois] = vMois
+        ),
+        VALUE ( RIGHT ( FACT_Indicateurs_Financiers[ID_Indicateur], 5 ) )
+    )
+RETURN IF ( vNum = vDerniere, 1, 0 )
 
-Benefice Net USD M =
-SUM ( Indicateurs_Mensuels[Benefice_Net_USD_M] )
+// --- Actifs : un stock, on prend le dernier mois de la periode ---
 
-// Les actifs sont un stock : on prend le dernier mois de la periode, pas la somme des mois.
-Total Actifs USD M =
+// Dernier mois declare dans la periode filtree, toutes institutions confondues.
+// On ne prend pas LASTDATE ( DIM_Calendrier[Date_Val] ) : le calendrier est au jour,
+// les faits sont au 1er du mois, donc le dernier jour d'un mois ou d'une annee n'a
+// aucune ligne et la mesure renverrait vide.
+Date_Fin_Periode =
 CALCULATE (
-    SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] ),
-    LASTDATE ( DIM_Calendrier[Date] )
+    MAX ( FACT_Indicateurs_Financiers[Date_Val] ),
+    FACT_Indicateurs_Financiers[Retenue] = 1,
+    REMOVEFILTERS ( DIM_Institutions )
 )
 
-Actifs Moyens USD M =
-AVERAGEX (
-    SUMMARIZE ( Indicateurs_Mensuels, Indicateurs_Mensuels[Annee], Indicateurs_Mensuels[Mois] ),
-    CALCULATE ( SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] ) )
+// Actifs du dernier mois de la periode. Une institution qui n'a pas declare ce mois-la
+// n'est pas comptee : on ne reprend pas un ancien chiffre sans le dire.
+Total_Actifs_USD_M =
+VAR vFin = [Date_Fin_Periode]
+RETURN
+    CALCULATE (
+        SUM ( FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ),
+        FACT_Indicateurs_Financiers[Retenue] = 1,
+        DIM_Calendrier[Date_Val] = vFin
+    )
+
+// Nombre d'institutions absentes du dernier mois : a afficher a cote du total.
+Nb_Sans_Declaration_Fin_Periode =
+VAR vFin = [Date_Fin_Periode]
+RETURN
+    [Nb_Institutions]
+        - CALCULATE (
+            DISTINCTCOUNT ( FACT_Indicateurs_Financiers[ID_Institution] ),
+            FACT_Indicateurs_Financiers[Retenue] = 1,
+            DIM_Calendrier[Date_Val] = vFin
+        )
+
+Actifs_par_Pays = [Total_Actifs_USD_M]
+
+Nb_Institutions = DISTINCTCOUNT ( DIM_Institutions[ID_Institution] )
+
+// --- Resultat et ROA ---
+
+Benefice_Net_Total =
+CALCULATE ( SUM ( FACT_Indicateurs_Financiers[Benefice_Net_USD_M] ), FACT_Indicateurs_Financiers[Retenue] = 1 )
+
+// ROA mensuel pondere : somme des benefices sur somme des actifs des mois de la periode, en %.
+ROA_Moyen =
+DIVIDE (
+    CALCULATE ( SUM ( FACT_Indicateurs_Financiers[Benefice_Net_USD_M] ), FACT_Indicateurs_Financiers[Retenue] = 1 ),
+    CALCULATE ( SUM ( FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ), FACT_Indicateurs_Financiers[Retenue] = 1 )
+) * 100
+
+// --- Ratios fournis par la source, ponderes par les actifs ---
+// La source ne fournit pas les fonds propres, les actifs ponderes ni les financements
+// non performants : on ne peut pas recalculer ROE, CAR et NPF, on les pondere par la taille.
+
+ROE_Moyen =
+DIVIDE (
+    SUMX ( FILTER ( FACT_Indicateurs_Financiers, FACT_Indicateurs_Financiers[Retenue] = 1 ),
+        FACT_Indicateurs_Financiers[ROE_Pct] * FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ),
+    CALCULATE ( SUM ( FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ), FACT_Indicateurs_Financiers[Retenue] = 1 )
 )
 
-Nb Mois =
-COUNTROWS ( SUMMARIZE ( Indicateurs_Mensuels, Indicateurs_Mensuels[Annee], Indicateurs_Mensuels[Mois] ) )
-
-// --- ROA ---
-
-// ROA de la periode, rapporte a 12 mois
-ROA Annualise =
-DIVIDE ( [Benefice Net USD M], [Actifs Moyens USD M] ) * DIVIDE ( 12, [Nb Mois] )
-
-// Ancien calcul, garde pour comparaison : moyenne simple des ROA mensuels fournis
-ROA Moyenne Simple (v1) =
-AVERAGE ( FACT_Indicateurs_Financiers[ROA_Pct] ) / 100
-
-Ecart ROA v2 vs v1 =
-[ROA Annualise] - [ROA Moyenne Simple (v1)] * 12
-
-// --- Ratios fournis par la source ---
-// ROE, CAR et NPF ne peuvent pas etre recalcules : la source ne fournit pas les fonds propres,
-// les fonds propres reglementaires, les actifs ponderes ni les financements non performants.
-// On les pondere donc par les actifs, ce qui est plus juste qu'une moyenne simple.
-
-ROE Pondere Actifs =
+CAR_Moyen =
 DIVIDE (
-    SUMX ( Indicateurs_Mensuels, Indicateurs_Mensuels[ROE_Pct] * Indicateurs_Mensuels[Total_Actifs_USD_M] ),
-    SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] )
-) / 100
+    SUMX ( FILTER ( FACT_Indicateurs_Financiers, FACT_Indicateurs_Financiers[Retenue] = 1 ),
+        FACT_Indicateurs_Financiers[Ratio_Adequation_Capital_Pct] * FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ),
+    CALCULATE ( SUM ( FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ), FACT_Indicateurs_Financiers[Retenue] = 1 )
+)
 
-CAR Pondere Actifs =
+NPF_Moyen =
 DIVIDE (
-    SUMX ( Indicateurs_Mensuels, Indicateurs_Mensuels[Ratio_Adequation_Capital_Pct] * Indicateurs_Mensuels[Total_Actifs_USD_M] ),
-    SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] )
-) / 100
+    SUMX ( FILTER ( FACT_Indicateurs_Financiers, FACT_Indicateurs_Financiers[Retenue] = 1 ),
+        FACT_Indicateurs_Financiers[Ratio_NPF_Pct] * FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ),
+    CALCULATE ( SUM ( FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ), FACT_Indicateurs_Financiers[Retenue] = 1 )
+)
 
-NPF Pondere Actifs =
+Liquidite_Moyenne =
 DIVIDE (
-    SUMX ( Indicateurs_Mensuels, Indicateurs_Mensuels[Ratio_NPF_Pct] * Indicateurs_Mensuels[Total_Actifs_USD_M] ),
-    SUM ( Indicateurs_Mensuels[Total_Actifs_USD_M] )
-) / 100
-
-// --- Qualite des donnees ---
-
-Declarations Brutes =
-COUNTROWS ( FACT_Indicateurs_Financiers )
-
-Declarations Retenues =
-COUNTROWS ( Indicateurs_Mensuels )
-
-Taux Doublons =
-1 - DIVIDE ( [Declarations Retenues], [Declarations Brutes] )
+    SUMX ( FILTER ( FACT_Indicateurs_Financiers, FACT_Indicateurs_Financiers[Retenue] = 1 ),
+        FACT_Indicateurs_Financiers[Ratio_Liquidite_Pct] * FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ),
+    CALCULATE ( SUM ( FACT_Indicateurs_Financiers[Total_Actifs_USD_M] ), FACT_Indicateurs_Financiers[Retenue] = 1 )
+)
